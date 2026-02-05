@@ -3,67 +3,96 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>わたしが宮古島を思い出すためのWebサイト</title>
-
-  <!-- Leaflet CSSはhead -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-  />
-
+  <title>宮古島の思い出マップ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    header {
-      padding: 24px;
-      border-bottom: 1px solid #e0e0e0;
-    }
-    #map {
-      width: 100%;
-      height: calc(100vh - 96px);
-    }
+    body { margin: 0; font-family: sans-serif; background: #f0f4f8; }
+    header { padding: 15px; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    #map { height: calc(100vh - 160px); display: none; } /* 初期状態は非表示 */
+    .auth-box { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+    input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+    .hidden { display: none !important; }
+    #status { font-weight: bold; color: #007bff; }
   </style>
 </head>
 <body>
 
 <header>
-  <h1>わたしが宮古島を思い出すためのWebサイト</h1>
-  <p>ここ好きだったな～～ってところをまとめます。</p>
+  <h3 style="margin:0">宮古島思い出マップ</h3>
+  
+  <div id="login-form" class="auth-box">
+    <input type="email" id="email" placeholder="メールアドレス">
+    <input type="password" id="password" placeholder="パスワード">
+    <button onclick="login()">ログイン</button>
+  </div>
+
+  <div id="user-info" class="auth-box hidden">
+    <span>ステータス: <span id="status">ログイン中</span></span>
+    <button onclick="logout()">ログアウト</button>
+  </div>
 </header>
 
 <div id="map"></div>
 
-<!-- Leaflet JSはbodyの最後 -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
 <script>
-  const map = L.map('map').setView([24.8056, 125.2811], 11);
+  const firebaseConfig = {
+    apiKey: "AIzaSyCP4BkiihekjQMevvBv9DUx1JF7hLwmyZQ",
+    authDomain: "miyakojima-map-322d5.firebaseapp.com",
+    projectId: "miyakojima-map-322d5",
+    storageBucket: "miyakojima-map-322d5.appspot.com",
+    messagingSenderId: "175913438878",
+    appId: "1:175913438878:web:a3c8a23e20abe927ebf58f"
+  };
 
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors'
-  }).addTo(map);
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  let map; // 地図インスタンス用
 
-  const spots = [
-    {
-      name: '与那覇前浜ビーチ',
-      lat: 24.7386,
-      lng: 125.2610,
-      comment: '晴れた日の破壊力はガチ。昼は混みがち。'
-    },
-    {
-      name: '伊良部大橋',
-      lat: 24.8167,
-      lng: 125.2011,
-      comment: '景色は最高。歩く場所ではない。'
+  // ログイン・ログアウトの監視
+  auth.onAuthStateChanged(user => {
+    const loginForm = document.getElementById("login-form");
+    const userInfo = document.getElementById("user-info");
+    const mapDiv = document.getElementById("map");
+
+    if (user) {
+      loginForm.classList.add("hidden");
+      userInfo.classList.remove("hidden");
+      mapDiv.style.display = "block"; // 地図を表示
+      initMap(); // 地図を初期化
+    } else {
+      loginForm.classList.remove("hidden");
+      userInfo.classList.add("hidden");
+      mapDiv.style.display = "none"; // 地図を隠す
+      if(map) { map.remove(); map = null; }
     }
-  ];
-
-  spots.forEach(s => {
-    const marker = L.marker([s.lat, s.lng]).addTo(map);
-    marker.bindTooltip(s.name);
-    marker.bindPopup(`<strong>${s.name}</strong><br>${s.comment}`);
   });
+
+  function login() {
+    const email = document.getElementById("email").value;
+    const password = document.getElementById("password").value;
+    auth.signInWithEmailAndPassword(email, password).catch(e => alert("失敗: " + e.message));
+  }
+
+  function logout() {
+    auth.signOut();
+  }
+
+  function initMap() {
+    if (map) return; // すでに初期化されていれば何もしない
+    
+    map = L.map('map').setView([24.8056, 125.2811], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+
+    // サンプルピン
+    L.marker([24.7386, 125.2610]).addTo(map).bindPopup("与那覇前浜ビーチ");
+  }
 </script>
 
 </body>
