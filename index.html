@@ -45,7 +45,8 @@
     apiKey: "AIzaSyCP4BkiihekjQMevvBv9DUx1JF7hLwmyZQ",
     authDomain: "miyakojima-map-322d5.firebaseapp.com",
     projectId: "miyakojima-map-322d5",
-    storageBucket: "miyakojima-map-322d5.appspot.com",
+    // ここを最新のバケット名に修正しました
+    storageBucket: "miyakojima-map-322d5.firebasestorage.app",
     messagingSenderId: "175913438878",
     appId: "1:175913438878:web:a3c8a23e20abe927ebf58f"
   };
@@ -93,9 +94,7 @@
           if (change.type === "added") addMarkerToMap(change.doc.data());
         });
       }, err => {
-        // ここで「Indexが必要です」というエラーが出る場合があります
         console.error("読み込みエラー:", err);
-        if(err.message.includes("index")) alert("Firebase側で索引の作成が必要です。コンソールを確認してください。");
       });
 
     map.on('click', async function(e) {
@@ -103,7 +102,6 @@
       if (!title) return;
       const comment = prompt("思い出コメントを入力");
 
-      // 共通の保存処理
       const saveFinal = async (url = "") => {
         try {
           await db.collection("markers").add({
@@ -115,7 +113,7 @@
             uid: user.uid,
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
           });
-          alert("保存しました！");
+          alert("思い出を保存しました！");
         } catch (err) {
           alert("データベース保存失敗: " + err.message);
         }
@@ -129,10 +127,12 @@
           const file = fileInput.files[0];
           if (!file) return await saveFinal(""); 
           
-          alert("アップロード中...");
+          alert("画像をアップロード中...");
           try {
             const ref = storage.ref().child(`images/${user.uid}/${Date.now()}_${file.name}`);
-            const snap = await ref.put(file);
+            // 通信を安定させるためにmetadataを追加
+            const metadata = { contentType: file.type };
+            const snap = await ref.put(file, metadata);
             const url = await snap.ref.getDownloadURL();
             await saveFinal(url);
           } catch (err) {
@@ -141,7 +141,7 @@
         };
         fileInput.click();
       } else {
-        await saveFinal(""); // 写真なし
+        await saveFinal("");
       }
     });
   }
