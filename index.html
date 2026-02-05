@@ -1,52 +1,10 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>宮古島の思い出マップ</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <style>
-    body { margin: 0; font-family: sans-serif; background: #f0f4f8; }
-    header { padding: 15px; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
-    #map { height: calc(100vh - 160px); display: none; }
-    .auth-box { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
-    input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
-    .hidden { display: none !important; }
-    #status { font-weight: bold; color: #007bff; }
-    .popup-img { width: 100%; max-width: 200px; margin-top: 5px; border-radius: 4px; display: block; }
-  </style>
-</head>
-<body>
-
-<header>
-  <h3 style="margin:0">宮古島思い出マップ</h3>
-  <div id="login-form" class="auth-box">
-    <input type="email" id="email" placeholder="メールアドレス">
-    <input type="password" id="password" placeholder="パスワード">
-    <button onclick="login()">ログイン</button>
-  </div>
-  <div id="user-info" class="auth-box hidden">
-    <span>ステータス: <span id="status">ログイン中</span></span>
-    <button onclick="logout()">ログアウト</button>
-    <p style="font-size: 12px; color: #666; margin: 5px 0 0;">地図をタップして思い出を追加！</p>
-  </div>
-</header>
-
-<div id="map"></div>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
-
 <script>
+  // ... (Config設定)
   const firebaseConfig = {
     apiKey: "AIzaSyCP4BkiihekjQMevvBv9DUx1JF7hLwmyZQ",
     authDomain: "miyakojima-map-322d5.firebaseapp.com",
     projectId: "miyakojima-map-322d5",
-    // ここを最新のバケット名に修正しました
-    storageBucket: "miyakojima-map-322d5.firebasestorage.app",
+    storageBucket: "miyakojima-map-322d5.firebasestorage.app", // ここを確定
     messagingSenderId: "175913438878",
     appId: "1:175913438878:web:a3c8a23e20abe927ebf58f"
   };
@@ -57,65 +15,42 @@
   const storage = firebase.storage();
   let map;
 
-  auth.onAuthStateChanged(user => {
-    const loginForm = document.getElementById("login-form");
-    const userInfo = document.getElementById("user-info");
-    const mapDiv = document.getElementById("map");
-
-    if (user) {
-      loginForm.classList.add("hidden");
-      userInfo.classList.remove("hidden");
-      mapDiv.style.display = "block";
-      initMap(user);
-    } else {
-      loginForm.classList.remove("hidden");
-      userInfo.classList.add("hidden");
-      mapDiv.style.display = "none";
-      if(map) { map.remove(); map = null; }
-    }
-  });
-
-  function login() {
-    const email = document.getElementById("email").value;
-    const password = document.getElementById("password").value;
-    auth.signInWithEmailAndPassword(email, password).catch(e => alert("失敗: " + e.message));
-  }
-
-  function logout() { auth.signOut(); }
+  // ... (auth.onAuthStateChanged などはそのまま)
 
   function initMap(user) {
     if (map) return;
     map = L.map('map').setView([24.8056, 125.2811], 11);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
 
+    // 読み込み
     db.collection("markers").where("uid", "==", user.uid)
       .onSnapshot(snapshot => {
         snapshot.docChanges().forEach(change => {
           if (change.type === "added") addMarkerToMap(change.doc.data());
         });
-      }, err => {
-        console.error("読み込みエラー:", err);
       });
 
+    // クリックイベント
     map.on('click', async function(e) {
       const title = prompt("場所の名前を入力してください");
       if (!title) return;
       const comment = prompt("思い出コメントを入力");
 
-      const saveFinal = async (url = "") => {
+      // 保存用共通関数
+      const finalizeSave = async (imageUrl = "") => {
         try {
           await db.collection("markers").add({
             title: title,
             comment: comment || "",
-            imageUrl: url,
+            imageUrl: imageUrl,
             lat: e.latlng.lat,
             lng: e.latlng.lng,
             uid: user.uid,
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
           });
-          alert("思い出を保存しました！");
+          alert("保存完了しました！");
         } catch (err) {
-          alert("データベース保存失敗: " + err.message);
+          alert("保存エラー: " + err.message);
         }
       };
 
@@ -123,25 +58,34 @@
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = 'image/*';
-        fileInput.onchange = async () => {
-          const file = fileInput.files[0];
-          if (!file) return await saveFinal(""); 
-          
-          alert("画像をアップロード中...");
+        
+        // ファイルが選択された時の処理
+        fileInput.onchange = async (event) => {
+          const file = event.target.files[0];
+          if (!file) {
+            await finalizeSave(""); 
+            return;
+          }
+
+          alert("画像をアップロード中..."); // ここで出るはず！
           try {
-            const ref = storage.ref().child(`images/${user.uid}/${Date.now()}_${file.name}`);
-            // 通信を安定させるためにmetadataを追加
+            const path = `images/${user.uid}/${Date.now()}_${file.name}`;
+            const ref = storage.ref().child(path);
             const metadata = { contentType: file.type };
             const snap = await ref.put(file, metadata);
             const url = await snap.ref.getDownloadURL();
-            await saveFinal(url);
+            await finalizeSave(url);
           } catch (err) {
+            console.error(err);
             alert("アップロード失敗: " + err.message);
+            // アップロードに失敗しても、せめて場所だけは保存するか選ばせる
+            if(confirm("画像なしで場所だけ保存しますか？")) await finalizeSave("");
           }
         };
-        fileInput.click();
+        
+        fileInput.click(); // これで写真選択が開く
       } else {
-        await saveFinal("");
+        await finalizeSave("");
       }
     });
   }
@@ -152,5 +96,3 @@
     L.marker([data.lat, data.lng]).addTo(map).bindPopup(content);
   }
 </script>
-</body>
-</html>
