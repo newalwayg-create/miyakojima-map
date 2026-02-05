@@ -8,11 +8,13 @@
   <style>
     body { margin: 0; font-family: sans-serif; background: #f0f4f8; }
     header { padding: 15px; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
-    #map { height: calc(100vh - 160px); display: none; } /* 初期状態は非表示 */
+    #map { height: calc(100vh - 160px); display: none; }
     .auth-box { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
     input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
     .hidden { display: none !important; }
     #status { font-weight: bold; color: #007bff; }
+    /* ポップアップ内の画像サイズ調整 */
+    .popup-img { width: 100%; max-width: 200px; margin-top: 5px; border-radius: 4px; display: block; }
   </style>
 </head>
 <body>
@@ -29,6 +31,7 @@
   <div id="user-info" class="auth-box hidden">
     <span>ステータス: <span id="status">ログイン中</span></span>
     <button onclick="logout()">ログアウト</button>
+    <p style="font-size: 12px; color: #666; margin: 5px 0 0;">地図をタップして思い出を追加！</p>
   </div>
 </header>
 
@@ -38,6 +41,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
 
 <script>
   const firebaseConfig = {
@@ -51,9 +55,10 @@
 
   firebase.initializeApp(firebaseConfig);
   const auth = firebase.auth();
-  let map; // 地図インスタンス用
+  const db = firebase.firestore();
+  const storage = firebase.storage();
+  let map;
 
-  // ログイン・ログアウトの監視
   auth.onAuthStateChanged(user => {
     const loginForm = document.getElementById("login-form");
     const userInfo = document.getElementById("user-info");
@@ -62,12 +67,12 @@
     if (user) {
       loginForm.classList.add("hidden");
       userInfo.classList.remove("hidden");
-      mapDiv.style.display = "block"; // 地図を表示
-      initMap(); // 地図を初期化
+      mapDiv.style.display = "block";
+      initMap(user);
     } else {
       loginForm.classList.remove("hidden");
       userInfo.classList.add("hidden");
-      mapDiv.style.display = "none"; // 地図を隠す
+      mapDiv.style.display = "none";
       if(map) { map.remove(); map = null; }
     }
   });
@@ -78,20 +83,79 @@
     auth.signInWithEmailAndPassword(email, password).catch(e => alert("失敗: " + e.message));
   }
 
-  function logout() {
-    auth.signOut();
-  }
+  function logout() { auth.signOut(); }
 
-  function initMap() {
-    if (map) return; // すでに初期化されていれば何もしない
-    
+  function initMap(user) {
+    if (map) return;
     map = L.map('map').setView([24.8056, 125.2811], 11);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap'
     }).addTo(map);
 
-    // サンプルピン
-    L.marker([24.7386, 125.2610]).addTo(map).bindPopup("与那覇前浜ビーチ");
+    // 保存済みのピンをリアルタイムで読み込み
+    db.collection("markers").where("uid", "==", user.uid)
+      .onSnapshot(snapshot => {
+        snapshot.docChanges().forEach(change => {
+          if (change.type === "added") {
+            const data = change.doc.data();
+            addMarkerToMap(data);
+          }
+        });
+      });
+
+    // 地図をクリックした時の処理
+    map.on('click', async function(e) {
+      const title = prompt("場所の名前を入力してください");
+      if (!title) return;
+      const comment = prompt("思い出コメントを入力");
+
+      // 画像の選択
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/*';
+      fileInput.onchange = async () => {
+        const file = fileInput.files[0];
+        let imageUrl = "";
+
+        if (file) {
+          alert("画像をアップロード中...");
+          const storageRef = storage.ref(`images/${user.uid}/${Date.now()}_${file.name}`);
+          await storageRef.put(file);
+          imageUrl = await storageRef.getDownloadURL();
+        }
+
+        // Firestoreに保存
+        db.collection("markers").add({
+          title: title,
+          comment: comment || "",
+          imageUrl: imageUrl,
+          lat: e.latlng.lat,
+          lng: e.latlng.lng,
+          uid: user.uid,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        }).then(() => {
+          alert("保存しました！");
+        }).catch(err => {
+          alert("保存に失敗しました: " + err.message);
+        });
+      };
+      
+      if (confirm("写真を一緒に保存しますか？")) {
+        fileInput.click();
+      } else {
+        // 写真なしで保存
+        fileInput.onchange(); 
+        fileInput.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+
+  function addMarkerToMap(data) {
+    let popupContent = `<b>${data.title}</b><br>${data.comment}`;
+    if (data.imageUrl) {
+      popupContent += `<br><img src="${data.imageUrl}" class="popup-img">`;
+    }
+    L.marker([data.lat, data.lng]).addTo(map).bindPopup(popupContent);
   }
 </script>
 
