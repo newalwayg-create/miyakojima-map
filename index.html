@@ -13,7 +13,6 @@
     input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
     .hidden { display: none !important; }
     #status { font-weight: bold; color: #007bff; }
-    /* ポップアップ内の画像サイズ調整 */
     .popup-img { width: 100%; max-width: 200px; margin-top: 5px; border-radius: 4px; display: block; }
   </style>
 </head>
@@ -21,13 +20,11 @@
 
 <header>
   <h3 style="margin:0">宮古島思い出マップ</h3>
-  
   <div id="login-form" class="auth-box">
     <input type="email" id="email" placeholder="メールアドレス">
     <input type="password" id="password" placeholder="パスワード">
     <button onclick="login()">ログイン</button>
   </div>
-
   <div id="user-info" class="auth-box hidden">
     <span>ステータス: <span id="status">ログイン中</span></span>
     <button onclick="logout()">ログアウト</button>
@@ -88,76 +85,72 @@
   function initMap(user) {
     if (map) return;
     map = L.map('map').setView([24.8056, 125.2811], 11);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap'
-    }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
 
-    // 保存済みのピンをリアルタイムで読み込み
     db.collection("markers").where("uid", "==", user.uid)
       .onSnapshot(snapshot => {
         snapshot.docChanges().forEach(change => {
-          if (change.type === "added") {
-            const data = change.doc.data();
-            addMarkerToMap(data);
-          }
+          if (change.type === "added") addMarkerToMap(change.doc.data());
         });
+      }, err => {
+        // ここで「Indexが必要です」というエラーが出る場合があります
+        console.error("読み込みエラー:", err);
+        if(err.message.includes("index")) alert("Firebase側で索引の作成が必要です。コンソールを確認してください。");
       });
 
-    // 地図をクリックした時の処理
     map.on('click', async function(e) {
       const title = prompt("場所の名前を入力してください");
       if (!title) return;
       const comment = prompt("思い出コメントを入力");
 
-      // 画像の選択
-      const fileInput = document.createElement('input');
-      fileInput.type = 'file';
-      fileInput.accept = 'image/*';
-      fileInput.onchange = async () => {
-        const file = fileInput.files[0];
-        let imageUrl = "";
-
-        if (file) {
-          alert("画像をアップロード中...");
-          const storageRef = storage.ref(`images/${user.uid}/${Date.now()}_${file.name}`);
-          await storageRef.put(file);
-          imageUrl = await storageRef.getDownloadURL();
-        }
-
-        // Firestoreに保存
-        db.collection("markers").add({
-          title: title,
-          comment: comment || "",
-          imageUrl: imageUrl,
-          lat: e.latlng.lat,
-          lng: e.latlng.lng,
-          uid: user.uid,
-          createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        }).then(() => {
+      // 共通の保存処理
+      const saveFinal = async (url = "") => {
+        try {
+          await db.collection("markers").add({
+            title: title,
+            comment: comment || "",
+            imageUrl: url,
+            lat: e.latlng.lat,
+            lng: e.latlng.lng,
+            uid: user.uid,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
           alert("保存しました！");
-        }).catch(err => {
-          alert("保存に失敗しました: " + err.message);
-        });
+        } catch (err) {
+          alert("データベース保存失敗: " + err.message);
+        }
       };
-      
+
       if (confirm("写真を一緒に保存しますか？")) {
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'image/*';
+        fileInput.onchange = async () => {
+          const file = fileInput.files[0];
+          if (!file) return await saveFinal(""); 
+          
+          alert("アップロード中...");
+          try {
+            const ref = storage.ref().child(`images/${user.uid}/${Date.now()}_${file.name}`);
+            const snap = await ref.put(file);
+            const url = await snap.ref.getDownloadURL();
+            await saveFinal(url);
+          } catch (err) {
+            alert("アップロード失敗: " + err.message);
+          }
+        };
         fileInput.click();
       } else {
-        // 写真なしで保存
-        fileInput.onchange(); 
-        fileInput.dispatchEvent(new Event('change'));
+        await saveFinal(""); // 写真なし
       }
     });
   }
 
   function addMarkerToMap(data) {
-    let popupContent = `<b>${data.title}</b><br>${data.comment}`;
-    if (data.imageUrl) {
-      popupContent += `<br><img src="${data.imageUrl}" class="popup-img">`;
-    }
-    L.marker([data.lat, data.lng]).addTo(map).bindPopup(popupContent);
+    let content = `<b>${data.title}</b><br>${data.comment}`;
+    if (data.imageUrl) content += `<br><img src="${data.imageUrl}" class="popup-img">`;
+    L.marker([data.lat, data.lng]).addTo(map).bindPopup(content);
   }
 </script>
-
 </body>
 </html>
